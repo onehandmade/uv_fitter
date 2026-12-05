@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>UV texture fitter</title>
+<style>
+:root{--bg:#0b0b10;--panel:#14141c;--line:#2a2a38;--text:#ececf2;--mute:#9a9ab0;--pink:#ff2a9d;--cyan:#00e5ff}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,"Segoe UI",sans-serif}
+main{display:grid;grid-template-columns:340px 1fr;gap:20px;padding:20px;max-width:1280px;margin:0 auto}
+h1{font-size:22px;margin:0 0 4px;font-weight:600}
+h2{font-size:15px;margin:0 0 8px;color:var(--cyan);font-weight:600}
+.sub{color:var(--mute);margin:0 0 16px}
+.g{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:12px;margin-bottom:12px}
+label{display:block;color:var(--mute);margin:6px 0 2px}
+.row{display:flex;gap:8px;align-items:center}
+.row>*{flex:1;min-width:0}
+input[type=range]{width:100%;accent-color:var(--pink)}
+input[type=number],select,input[type=color]{width:100%;background:#0b0b10;color:var(--text);border:1px solid var(--line);border-radius:4px;padding:6px}
+input[type=color]{padding:2px;height:34px}
+.chk{display:flex;gap:8px;align-items:center;color:var(--text);margin:8px 0 0}
+.chk input{accent-color:var(--pink)}
+button{background:#1e1e2a;color:var(--text);border:1px solid var(--line);border-radius:4px;padding:8px 12px;font:inherit;cursor:pointer;width:100%;margin-top:6px}
+button:hover{border-color:var(--cyan)}
+button.main{background:var(--pink);border-color:var(--pink);color:#12000a;font-weight:600}
+:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+#stage{background:repeating-conic-gradient(#181822 0 25%,#101018 0 50%) 0 0/20px 20px;border:1px solid var(--line);border-radius:6px;padding:10px;text-align:center}
+#view{max-width:100%;height:auto;cursor:grab;touch-action:none}
+#msg{color:var(--mute);margin:8px 0 0;min-height:1.5em}
+.hide{display:none}
+@media(max-width:860px){main{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<main>
+<aside>
+  <h1>UV texture fitter</h1>
+  <p class="sub">Fit an image onto a UV guide and fill the rest. Works offline.</p>
+
+  <div class="g"><h2>Files</h2>
+    <button id="bGuide">Load UV guide</button>
+    <button id="bImg">Load image</button>
+    <input type="file" id="fGuide" accept="image/*" class="hide">
+    <input type="file" id="fImg" accept="image/*" class="hide">
+    <input type="file" id="fTile" accept="image/*" class="hide">
+  </div>
+
+  <div class="g"><h2>Output size</h2>
+    <select id="size" aria-label="Output size">
+      <option value="match">Match guide</option>
+      <option value="512">512 x 512</option>
+      <option value="1024">1024 x 1024</option>
+      <option value="2048">2048 x 2048</option>
+      <option value="4096">4096 x 4096</option>
+      <option value="custom">Custom...</option>
+    </select>
+    <div class="row hide" id="custom">
+      <div><label for="cw">Width</label><input type="number" id="cw" min="64" max="8192" value="2048"></div>
+      <div><label for="ch">Height</label><input type="number" id="ch" min="64" max="8192" value="2048"></div>
+    </div>
+  </div>
+
+  <div class="g"><h2>Image placement</h2>
+    <label for="px">X: <output id="ox"></output></label><input type="range" id="px" min="0" max="2048">
+    <label for="py">Y: <output id="oy"></output></label><input type="range" id="py" min="0" max="2048">
+    <label for="pw">Width: <output id="ow"></output></label><input type="range" id="pw" min="16" max="4096">
+    <label class="chk"><input type="checkbox" id="smooth"> Smooth scaling (off = pixel sharp)</label>
+    <label class="chk"><input type="checkbox" id="blk"> Black becomes transparent</label>
+    <label for="thr">Black threshold</label><input type="range" id="thr" min="0" max="80" value="20">
+    <button id="reset">Reset placement</button>
+  </div>
+
+  <div class="g"><h2>Background</h2>
+    <select id="bgmode" aria-label="Background type">
+      <option value="noise">Glitch noise</option>
+      <option value="solid">Solid color</option>
+      <option value="tile">Tiled image</option>
+    </select>
+    <label for="cell">Noise cell size</label><input type="range" id="cell" min="2" max="16" value="4">
+    <label for="dens">Noise density</label><input type="range" id="dens" min="1" max="60" value="18">
+    <div class="row"><div><label for="seed">Seed</label><input type="number" id="seed" value="7" min="0"></div>
+    <div><label for="color">Solid color</label><input type="color" id="color" value="#000000"></div></div>
+    <button id="rnd">Randomize noise</button>
+    <button id="bTile">Load tile image</button>
+  </div>
+
+  <div class="g"><h2>Edges</h2>
+    <label for="pad">Padding past edges (px)</label><input type="range" id="pad" min="0" max="32" value="8">
+    <label for="closing">Close grid lines</label><input type="range" id="closing" min="0" max="4" value="2">
+    <label class="chk"><input type="checkbox" id="lines" checked> Show guide lines in preview</label>
+    <label class="chk"><input type="checkbox" id="transp"> Transparent outside the UV pieces</label>
+  </div>
+
+  <button class="main" id="save">Save texture PNG</button>
+</aside>
+
+<section>
+  <div id="stage"><canvas id="view" width="760" height="760" aria-label="Texture preview"></canvas></div>
+  <p id="msg" aria-live="polite">Load a UV guide and an image. Drag the image in the preview; the mouse wheel resizes it.</p>
+</section>
+</main>
+
+<script>
+const $=id=>document.getElementById(id);
+const PAL=[[255,20,147],[0,229,255],[57,255,20],[255,255,255],[255,42,42],[255,230,0],[40,60,255]];
+const S={guide:null,img:null,tile:null,W:2048,H:2048,fx:.34,fy:.55,fw:.3,bg:null,mask:null,lines:null,charC:null};
+const view=$('view'),vx=view.getContext('2d');
+
+function say(t){$('msg').textContent=t}
+function mkCanvas(w,h){const c=document.createElement('canvas');c.width=w;c.height=h;return c}
+function loadFile(f){return new Promise((ok,no)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=()=>no(new Error('Could not read that image.'));i.src=URL.createObjectURL(f)})}
+function rng(a){return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+
+function morph(src,W,H,r,dil){
+  const t=dil?1:0,tmp=new Uint8Array(src.length),out=new Uint8Array(src.length),cs=new Int32Array(Math.max(W,H)+1);
+  for(let y=0;y<H;y++){const o=y*W;cs[0]=0;for(let x=0;x<W;x++)cs[x+1]=cs[x]+(src[o+x]===t?1:0);
+    for(let x=0;x<W;x++){const f=cs[Math.min(W,x+r+1)]-cs[Math.max(0,x-r)]>0;tmp[o+x]=f?t:1-t}}
+  for(let x=0;x<W;x++){cs[0]=0;for(let y=0;y<H;y++)cs[y+1]=cs[y]+(tmp[y*W+x]===t?1:0);
+    for(let y=0;y<H;y++){const f=cs[Math.min(H,y+r+1)]-cs[Math.max(0,y-r)]>0;out[y*W+x]=f?t:1-t}}
+  return out;
+}
+function arrCanvas(m,W,H,rgb){
+  const c=mkCanvas(W,H),x=c.getContext('2d'),id=x.createImageData(W,H),d=id.data;
+  for(let i=0;i<m.length;i++){const j=i*4;d[j]=rgb[0];d[j+1]=rgb[1];d[j+2]=rgb[2];d[j+3]=m[i]?255:0}
+  x.putImageData(id,0,0);return c;
+}
+
+function buildMask(){
+  S.mask=S.lines=null;
+  if(!S.guide)return;
+  const {W,H}=S,c=mkCanvas(W,H),x=c.getContext('2d',{willReadFrequently:true});
+  x.drawImage(S.guide,0,0,W,H);
+  const d=x.getImageData(0,0,W,H).data,n=W*H;
+  let tr=0;for(let i=3;i<d.length;i+=4)if(d[i]<128)tr++;
+  const useA=tr/n>0.02,raw=new Uint8Array(n);
+  for(let i=0;i<n;i++){const j=i*4;raw[i]=useA?(d[j+3]<128?1:0):((d[j]+d[j+1]+d[j+2])/3>128?1:0)}
+  let m=raw;
+  const cl=(+$('closing').value)*Math.max(1,Math.round(W/S.guide.naturalWidth)),pad=+$('pad').value;
+  if(cl){m=morph(m,W,H,cl,true);m=morph(m,W,H,cl,false)}
+  const ln=new Uint8Array(n);for(let i=0;i<n;i++)ln[i]=m[i]&&!raw[i]?1:0;
+  if(pad)m=morph(m,W,H,pad,true);
+  S.mask=arrCanvas(m,W,H,[255,255,255]);S.lines=arrCanvas(ln,W,H,[225,225,225]);
+}
+
+function buildBg(){
+  const {W,H}=S,c=mkCanvas(W,H),x=c.getContext('2d'),mode=$('bgmode').value;
+  if(mode==='solid'){x.fillStyle=$('color').value;x.fillRect(0,0,W,H)}
+  else if(mode==='tile'&&S.tile){x.fillStyle=x.createPattern(S.tile,'repeat');x.fillRect(0,0,W,H)}
+  else{
+    const cell=+$('cell').value,gw=Math.ceil(W/cell),gh=Math.ceil(H/cell),R=rng(+$('seed').value||1),dens=$('dens').value/100;
+    const s=mkCanvas(gw,gh),sx=s.getContext('2d'),id=sx.createImageData(gw,gh),d=id.data;
+    for(let i=0;i<gw*gh;i++){const j=i*4,p=PAL[(R()*PAL.length)|0],on=R()<dens;d[j]=on?p[0]:0;d[j+1]=on?p[1]:0;d[j+2]=on?p[2]:0;d[j+3]=255}
+    const nb=Math.max(10,(gw*gh/1500)|0);
+    for(let b=0;b<nb;b++){
+      const bw=3+((R()*10)|0),bh=2+((R()*7)|0),x0=(R()*gw)|0,y0=(R()*gh)|0,p=PAL[(R()*PAL.length)|0];
+      for(let yy=y0;yy<Math.min(gh,y0+bh);yy++)for(let xx=x0;xx<Math.min(gw,x0+bw);xx++){const j=(yy*gw+xx)*4;d[j]=p[0];d[j+1]=p[1];d[j+2]=p[2]}
+    }
+    sx.putImageData(id,0,0);x.imageSmoothingEnabled=false;x.drawImage(s,0,0,gw*cell,gh*cell);
+  }
+  S.bg=c;
+}
+
+function buildChar(){
+  if(!S.img){S.charC=null;return}
+  const c=mkCanvas(S.img.naturalWidth,S.img.naturalHeight),x=c.getContext('2d');
+  x.drawImage(S.img,0,0);
+  if($('blk').checked){
+    const id=x.getImageData(0,0,c.width,c.height),d=id.data,t=+$('thr').value;
+    for(let i=0;i<d.length;i+=4)d[i+3]=Math.max(d[i],d[i+1],d[i+2])>t?255:0;
+    x.putImageData(id,0,0);
+  }
+  S.charC=c;
+}
+
+function render(ctx,w,h,transparent){
+  ctx.globalCompositeOperation='source-over';ctx.clearRect(0,0,w,h);
+  ctx.imageSmoothingEnabled=true;
+  if(S.bg)ctx.drawImage(S.bg,0,0,w,h);
+  if(S.charC){
+    const cw=S.fw*w,ch=cw*S.charC.height/S.charC.width;
+    ctx.imageSmoothingEnabled=$('smooth').checked;
+    ctx.drawImage(S.charC,S.fx*w,S.fy*h,cw,ch);
+    ctx.imageSmoothingEnabled=true;
+  }
+  if(S.mask){ctx.globalCompositeOperation='destination-in';ctx.drawImage(S.mask,0,0,w,h)}
+  if(!transparent){ctx.globalCompositeOperation='destination-over';ctx.fillStyle='#000';ctx.fillRect(0,0,w,h)}
+  ctx.globalCompositeOperation='source-over';
+}
+
+function draw(){
+  const k=760/Math.max(S.W,S.H),vw=Math.round(S.W*k),vh=Math.round(S.H*k);
+  if(view.width!==vw||view.height!==vh){view.width=vw;view.height=vh}
+  render(vx,vw,vh,false);
+  if($('lines').checked&&S.lines)vx.drawImage(S.lines,0,0,vw,vh);
+}
+
+function syncSliders(){
+  const {W,H}=S;
+  $('px').max=W;$('py').max=H;$('pw').max=W*2;
+  $('px').value=Math.round(S.fx*W);$('py').value=Math.round(S.fy*H);$('pw').value=Math.round(S.fw*W);
+  $('ox').textContent=Math.round(S.fx*W)+' px';$('oy').textContent=Math.round(S.fy*H)+' px';$('ow').textContent=Math.round(S.fw*W)+' px';
+}
+
+function applySize(){
+  const v=$('size').value;
+  $('custom').classList.toggle('hide',v!=='custom');
+  if(v==='match'){S.W=S.guide?S.guide.naturalWidth:2048;S.H=S.guide?S.guide.naturalHeight:2048}
+  else if(v==='custom'){S.W=Math.min(8192,Math.max(64,+$('cw').value||2048));S.H=Math.min(8192,Math.max(64,+$('ch').value||2048))}
+  else S.W=S.H=+v;
+  try{buildMask();buildBg()}catch(e){say('Size is too large for this device. Pick a smaller one.');return}
+  syncSliders();draw();
+  say('Output size: '+S.W+' x '+S.H+' px');
+}
+
+$('bGuide').onclick=()=>$('fGuide').click();
+$('bImg').onclick=()=>$('fImg').click();
+$('bTile').onclick=()=>$('fTile').click();
+$('fGuide').onchange=async e=>{
+  const f=e.target.files[0];e.target.value='';if(!f)return;
+  try{S.guide=await loadFile(f);applySize();say('Guide loaded. Output size: '+S.W+' x '+S.H+' px')}catch(err){say(err.message)}
+};
+$('fImg').onchange=async e=>{
+  const f=e.target.files[0];e.target.value='';if(!f)return;
+  try{
+    S.img=await loadFile(f);buildChar();
+    S.fw=.3;S.fx=.35;S.fy=.55;syncSliders();draw();say('Image loaded. Drag it in the preview; the mouse wheel resizes it.');
+  }catch(err){say(err.message)}
+};
+$('fTile').onchange=async e=>{
+  const f=e.target.files[0];e.target.value='';if(!f)return;
+  try{S.tile=await loadFile(f);$('bgmode').value='tile';buildBg();draw();say('Tile image loaded.')}catch(err){say(err.message)}
+};
+
+$('size').onchange=applySize;
+$('cw').onchange=$('ch').onchange=applySize;
+['cell','dens','seed','bgmode','color'].forEach(id=>$(id).onchange=()=>{buildBg();draw()});
+$('rnd').onclick=()=>{$('seed').value=(Math.random()*99999)|0;buildBg();draw()};
+['pad','closing'].forEach(id=>$(id).onchange=()=>{buildMask();draw()});
+['blk','thr'].forEach(id=>$(id).onchange=()=>{buildChar();draw()});
+['smooth','lines'].forEach(id=>$(id).onchange=draw);
+$('px').oninput=()=>{S.fx=$('px').value/S.W;syncSliders();draw()};
+$('py').oninput=()=>{S.fy=$('py').value/S.H;syncSliders();draw()};
+$('pw').oninput=()=>{S.fw=$('pw').value/S.W;syncSliders();draw()};
+$('reset').onclick=()=>{S.fw=.3;S.fx=.35;S.fy=.55;syncSliders();draw()};
+
+let drag=null;
+view.onpointerdown=e=>{
+  const r=view.getBoundingClientRect(),k=S.W/r.width;
+  drag={dx:(e.clientX-r.left)*k-S.fx*S.W,dy:(e.clientY-r.top)*k-S.fy*S.H};
+  view.setPointerCapture(e.pointerId);view.style.cursor='grabbing';
+};
+view.onpointermove=e=>{
+  if(!drag)return;
+  const r=view.getBoundingClientRect(),k=S.W/r.width;
+  S.fx=((e.clientX-r.left)*k-drag.dx)/S.W;S.fy=((e.clientY-r.top)*k-drag.dy)/S.H;
+  syncSliders();draw();
+};
+view.onpointerup=view.onpointercancel=()=>{drag=null;view.style.cursor='grab'};
+view.onwheel=e=>{
+  e.preventDefault();
+  S.fw=Math.max(16/S.W,S.fw*(e.deltaY<0?1.05:.95));syncSliders();draw();
+};
+
+$('save').onclick=()=>{
+  if(!S.bg){say('Nothing to save yet.');return}
+  const c=mkCanvas(S.W,S.H);
+  render(c.getContext('2d'),S.W,S.H,$('transp').checked);
+  c.toBlob(b=>{
+    const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='texture_'+S.W+'x'+S.H+'.png';
+    document.body.appendChild(a);a.click();a.remove();say('Saved '+a.download);
+  },'image/png');
+};
+
+applySize();
+</script>
+</body>
+</html>
